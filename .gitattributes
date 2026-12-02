@@ -1,0 +1,4 @@
+# 本仓库与上游都有 keepalive 任务在更新 .last-sync，为避免两边时间戳产生
+# 无意义的合并冲突，固定该文件在 merge 冲突时保留本仓库的版本。
+# （merge.ours.driver 需在使用方配置，见 sync-cn-split.yml 的 upstream-sync job）
+.last-sync merge=ours

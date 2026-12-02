@@ -13,8 +13,47 @@ concurrency:
   cancel-in-progress: false   # 定时与手动触发不并发，避免保活推送被拒
 
 jobs:
+  upstream-sync:
+    name: 合并上游仓库
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write          # 需要推送合并提交到本仓库
+    steps:
+      - name: 检出默认分支
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # 与 keepalive 同理：始终操作默认分支，不受 workflow_dispatch 所选分支影响
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0          # 完整历史，merge 需要共同祖先
+          # 本 job 需要推送，保留 checkout 写入的 token（不安装第三方代码，风险可控）
+
+      - name: 合并上游 master 并推送
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          UPSTREAM_URL: https://github.com/upbeat-backbone-bose/cf-zt-cn-split.git
+          UPSTREAM_BRANCH: master
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # .last-sync 由 .gitattributes 标记为 merge=ours：两侧 keepalive 都会改它，
+          # 冲突时固定保留本仓库版本，其余文件的冲突则让 merge 失败、任务报错
+          git config merge.ours.driver true
+          git remote add upstream "$UPSTREAM_URL"
+          git fetch --no-tags upstream "+refs/heads/$UPSTREAM_BRANCH:refs/remotes/upstream/$UPSTREAM_BRANCH"
+          if [ -z "$(git rev-list "HEAD..upstream/$UPSTREAM_BRANCH")" ]; then
+            echo "上游无新提交，跳过合并"
+            exit 0
+          fi
+          git merge --no-edit "upstream/$UPSTREAM_BRANCH"
+          git push origin "HEAD:$DEFAULT_BRANCH"
+
   sync:
     name: 同步 Split Tunnels
+    needs: upstream-sync
+    # 上游合并失败不阻塞主任务：仍用合并前最近可用的代码执行同步
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15    # 正常耗时数秒；超时后作业会被终止，保活作业仍可继续
     permissions:
