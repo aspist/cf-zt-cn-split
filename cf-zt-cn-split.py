@@ -31,6 +31,28 @@ DOMAIN_URL = "https://raw.githubusercontent.com/Loyalsoldier/surge-rules/release
 # IP：GeoIP2-CN
 IP_URL = "https://raw.githubusercontent.com/soffchen/GeoIP2-CN/release/CN-ip-cidr.txt"
 
+# 每次同步都永久保留的附加段(不随数据源变化被冲掉)
+# = Cloudflare 官方 Default profile 的标准系统保留段
+# 不加这些, 每周全量覆盖后 10/8、192.168/16 等私网段会重新进 WARP 隧道
+FIXED_EXCLUDE = [
+    "10.0.0.0/8",          # RFC1918 私网
+    "100.64.0.0/10",       # CGNAT / WARP 设备虚拟网段
+    "169.254.0.0/16",      # 链路本地
+    "172.16.0.0/12",       # RFC1918 私网
+    "192.0.0.0/24",        # 系统保留
+    "192.168.0.0/16",      # RFC1918 私网
+    "224.0.0.0/24",        # 多播保留
+    "240.0.0.0/4",         # 保留段
+    "255.255.255.255/32",  # 受限广播
+    "fe80::/10",           # IPv6 链路本地
+    "fd00::/8",            # IPv6 私网 (ULA)
+    "ff01::/16",           # IPv6 节点本地多播
+    "ff02::/16",           # IPv6 链路本地多播
+    "ff03::/16",           # IPv6 子网本地多播
+    "ff04::/16",           # IPv6 管理本地多播
+    "ff05::/16",           # IPv6 站点本地多播
+]
+
 # 备用 IP 数据源
 # IPdeny aggregated (~2200 条):
 #   https://www.ipdeny.com/ipblocks/data/aggregated/cn-aggregated.zone
@@ -70,6 +92,9 @@ def get_cn_domains():
 
 
 def update_split_tunnels(cidrs, domains):
+    # 合并永久保留段(在数据源之后、去重, 避免 CN IP 段将来收录这些段后重复)
+    cidrs = list(dict.fromkeys(list(cidrs) + FIXED_EXCLUDE))
+
     # 动态分配配额：域名取 TARGET_DOMAIN_N 条，剩余给 IP
     max_domains = min(TARGET_DOMAIN_N, len(domains))
     max_ips     = min(MAX_RULES - max_domains, len(cidrs))
